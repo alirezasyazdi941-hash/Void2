@@ -90,6 +90,7 @@ footer{padding:14px 16px;color:var(--mut);font-size:12px;text-align:center}
  <section class="card">
   <div class="tabs" id="tabs"></div>
   <div class="pane" id="p-ana"></div>
+  <div class="pane" id="p-dir"></div>
   <div class="pane" id="p-shots"></div>
   <div class="pane" id="p-lib">
    <div class="tabs" id="libtabs"></div>
@@ -1713,23 +1714,105 @@ function startAudio(shots,o){
 
 ;
 /* ============================================================
+   MODULE director-agent v1.0 — in-platform "director" + the same tool
+   families the leading video models expose: text->video, frames->video
+   (first/last), ingredients (bible), extend, camera language, scene
+   builder (cuts/transitions), sound, clip->film (video look edit),
+   optional remote model engine (Wan / LTX / ComfyUI / any HTTP).
+   No LLM: a rule-based planner over the bilingual lexicon.
+   ============================================================ */
+const TOOLS=[
+ {id:'text2video',v:'1.0.0',purpose:'Prompt to shot (procedural engine, or a remote model when allowed)',iface:'generate(), remoteShot(i)',deps:'lexicon, render-core',perm:'none / network (remote)'},
+ {id:'frames2video',v:'1.0.0',purpose:'First (and last) frame to shot: cover-fit, parallax or crossfade',iface:'attach frameA/frameB',deps:'canvas2d, webgl',perm:'local file'},
+ {id:'clip2film',v:'1.0.0',purpose:'Video edit: any clip gets the Hollywood look, titles and trailer sound',iface:'attach clip',deps:'video element, film-post',perm:'local file'},
+ {id:'ingredients',v:'1.0.0',purpose:'Story bible: hero, world and look carried across shots (continuity)',iface:'directorPlan().bible',deps:'lexicon',perm:'none'},
+ {id:'extend',v:'1.0.0',purpose:'Continue a shot: same hero/world, new seed and move',iface:'extendShot(i)',deps:'scene',perm:'none'},
+ {id:'camera',v:'1.0.0',purpose:'Camera language: lens mm, move, framing, DOF, handheld',iface:'shot.cam',deps:'render-core',perm:'none'},
+ {id:'scenebuilder',v:'1.0.0',purpose:'Timeline: duplicate, delete, reorder, cut / flash / dip transitions',iface:'shotOp(i,op)',deps:'none',perm:'none'},
+ {id:'sound',v:'1.0.0',purpose:'Score, ambience, trailer hits/risers, 8-band EQ, narration preview',iface:'startAudio',deps:'webaudio',perm:'audio'},
+ {id:'regrade',v:'1.0.0',purpose:'Re-look any shot: tod, weather, film, grade, mood',iface:'Shots pane',deps:'film-post',perm:'none'}];
+const CAMLINE=s=>`${s.cam.focal}mm · ${s.cam.move} · f/${(1.4+(1-s.cam.aperture)*9).toFixed(1)}`;
+function directorPlan(shots){
+ const n=shots.length,A=['setup','confrontation','resolution'],heroes=[],world=[];
+ shots.forEach((s,i)=>{const h=s.hero&&s.hero.kind;if(h){const k=(s.hero.shell?s.hero.shell.noun+' ':'')+h;if(!heroes.includes(k))heroes.push(k)}if(!world.includes(s.loc))world.push(s.loc);
+  s.act3=n<3?(i?'resolution':'setup'):A[Math.min(2,Math.floor(i*3/n))];
+  if(!s.tool)s.tool='text2video';
+  if(!s.trans)s.trans=i===n-1?'dip':(['action','tense','epic'].includes(s.mood)&&i>0?'flash':'cut')});
+ const f=shots[0]||{};return{title:f.title||'',tag:f.tag||'',heroes,world,look:[f.gradeBase,f.film,f.tod].filter(Boolean).join(' · '),shots:shots.map((s,i)=>({i,act:s.act3,tool:s.tool,cam:CAMLINE(s),mood:s.mood,trans:s.trans,dur:s.dur,text:s.text}))}}
+/* ---- key sources (image / first+last / video) drawn cover-fit ---- */
+const KC=document.createElement('canvas');
+function cover(c,src,w,h){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height;if(!sw)return;const r=Math.max(w/sw,h/sh);c.drawImage(src,(w-sw*r)/2,(h-sh*r)/2,sw*r,sh*r)}
+function syncVideo(v,t,sh){const tt=clamp(t,0,Math.max(0,(v.duration||sh.dur)-.05));
+ if(S.playing){if(v.paused){v.currentTime=tt;v.play().catch(()=>{})}}
+ else{if(!v.paused)v.pause();if(Math.abs(v.currentTime-tt)>.04){v.currentTime=tt;v.onseeked=()=>{v.onseeked=null;if(!S.playing)frameAt(S.g)}}}}
+function keyFor(sh,t){const k=sh.key;if(!k)return null;if(KC.width!==S.W||KC.height!==S.H){KC.width=S.W;KC.height=S.H}
+ const c=KC.getContext('2d');c.fillStyle='#000';c.fillRect(0,0,S.W,S.H);
+ if(k.video){syncVideo(k.video,t,sh);if(k.video.readyState<2)return null;cover(c,k.video,S.W,S.H)}
+ else{cover(c,k.a||k.b,S.W,S.H);if(k.a&&k.b){c.globalAlpha=sstep(.15,.85,t/sh.dur);cover(c,k.b,S.W,S.H);c.globalAlpha=1}}
+ return KC}
+const pauseAll=()=>S.shots.forEach(s=>{if(s.key&&s.key.video&&!s.key.video.paused)s.key.video.pause()});
+/* ---- scene builder ops ---- */
+function fixMeta(first){const f=S.shots[0];if(f&&first&&f!==first){['title','presents'].forEach(k=>{if(first[k]&&!f[k])f[k]=first[k]});if(!f.title)f.title=autoTitle(f)}}
+function shotOp(i,op){const a=S.shots,first=a[0],s=a[i];if(!s)return;
+ if(op==='del'&&a.length>1)a.splice(i,1);
+ else if(op==='dup'||op==='extend'){const c=JSON.parse(JSON.stringify(s,(k,v)=>k==='_prep'||k==='key'?undefined:v));delete c.title;delete c.presents;c.seed=(s.seed+1013)>>>0;c.tool=op==='extend'?'extend':'text2video';c.tag='';c.trans='cut';
+  if(op==='extend'){c.dur=4;if(c.cam.move==='static'||c.cam.move==='push')c.cam.move='push'}a.splice(i+1,0,c)}
+ else if(op==='up'&&i>0)[a[i-1],a[i]]=[a[i],a[i-1]];
+ else if(op==='down'&&i<a.length-1)[a[i+1],a[i]]=[a[i],a[i+1]];
+ fixMeta(first);directorPlan(a);renderAll();if(S.tab==='dir')renderDirector()}
+/* ---- local media -> shot ---- */
+let _pend=null,_fi=null;
+function pickFile(i,act){_pend={i,act};_fi.accept=act==='clip'?'video/*':'image/*';_fi.click()}
+async function attachVideo(i,blob){const s=S.shots[i],v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.loop=false;v.src=URL.createObjectURL(blob);
+ await new Promise(r=>{v.onloadeddata=r;v.onerror=r});if(!v.videoWidth)return st('Video not readable');
+ s.key={video:v};s.dur=clamp(Math.round(v.duration*2)/2||s.dur,2,15);s.tool='clip2film'}
+async function onFile(){const f=_fi.files[0];_fi.value='';if(!f||!_pend)return;const{i,act}=_pend,s=S.shots[i];
+ if(act==='clip')await attachVideo(i,f);
+ else{const bm=await createImageBitmap(f),k=s.key&&!s.key.video?s.key:{};if(act==='frameA'||!k.a)k.a=bm;if(act==='frameB')k.b=bm;s.key=k;s.tool='frames2video'}
+ directorPlan(S.shots);renderTL();renderShots();if(S.tab==='dir')renderDirector();frameAt(S.g)}
+/* ---- remote model engine (explicit permission, token stays in this browser) ---- */
+const RE={on:false,url:'',token:''};try{Object.assign(RE,JSON.parse(localStorage.getItem('yvl-re')||'{}'))}catch(e){}
+RE.on=false;/* never auto-enabled across sessions */
+const saveRE=()=>{try{localStorage.setItem('yvl-re',JSON.stringify({url:RE.url,token:RE.token}))}catch(e){}};
+function frameData(s){const k=s.key;if(!k||k.video||!k.a)return null;const c=document.createElement('canvas');c.width=768;c.height=Math.round(768*S.H/S.W);cover(c.getContext('2d'),k.a,c.width,c.height);return c.toDataURL('image/jpeg',.85)}
+async function remoteShot(i){const s=S.shots[i];if(!RE.on||!RE.url)return st(T('re_off'));
+ const img=frameData(s);if(!confirm(T('re_confirm')+'\n\n'+RE.url+'\n'+aiPrompt(s).slice(0,140)+(img?'\n+ 1 frame':'')))return;
+ st(T('re_run')+' '+(i+1)+'…');
+ try{const r=await fetch(RE.url,{method:'POST',headers:Object.assign({'Content-Type':'application/json'},RE.token?{Authorization:'Bearer '+RE.token}:{}),body:JSON.stringify({prompt:aiPrompt(s),camera:CAMLINE(s),duration:s.dur,aspect:$('#asp').value,seed:s.seed%99999,image:img})});
+  if(!r.ok)throw new Error('HTTP '+r.status);let b;if((r.headers.get('content-type')||'').includes('video'))b=await r.blob();else{const j=await r.json();b=await(await fetch(j.video_url||j.url||j.video)).blob()}
+  await attachVideo(i,b);s.tool='text2video';renderTL();renderShots();frameAt(S.g);st(T('done'))}catch(e){st('Remote engine: '+e.message)}}
+/* ---- director tab ---- */
+function renderDirector(){const el=$('#p-dir');if(!S.shots.length){el.innerHTML=`<p style="color:var(--mut)">${T('empty')}</p>`;return}
+ const P=directorPlan(S.shots),e=x=>String(x).replace(/</g,'&lt;');
+ el.innerHTML=`<div class="shot"><h3>${e(P.title)}</h3><div style="color:var(--mut);font-size:13px">${e(P.tag)}</div>
+ <div style="margin-top:6px"><span class="chip"><i>${T('heroes')}</i>${e(P.heroes.join(', ')||'–')}</span><span class="chip"><i>${T('world')}</i>${e(P.world.join(', '))}</span><span class="chip"><i>${T('look')}</i>${e(P.look)}</span></div></div>`+
+ ['setup','confrontation','resolution'].map(a=>{const L=P.shots.filter(x=>x.act===a);return L.length?`<div class="shot"><h3 style="color:var(--ac)">${a}</h3>`+L.map(x=>`<div style="margin-bottom:6px"><span class="chip m">#${x.i+1} ${x.tool}</span><span class="chip">${x.cam}</span><span class="chip">${x.mood}</span><span class="chip"><i>→</i>${x.trans}</span><span class="chip">${x.dur}s</span><div style="font-size:12px;color:var(--mut);margin-top:2px">${e(x.text.slice(0,120))}</div></div>`).join('')+'</div>':''}).join('')+
+ `<div class="shot"><h3>${T('tools')}</h3>`+TOOLS.map(t=>`<span class="chip" title="${e(t.purpose)}">${t.id}<i>v${t.v}</i></span>`).join('')+'</div>'}
+function remotePanel(){return`<h2>${T('re_t')}</h2><p style="color:var(--mut);font-size:12px">${T('re_d')}</p><div class="row"><label style="min-width:100%"><span>URL</span><input id="reu" value="${RE.url.replace(/"/g,'&quot;')}" placeholder="https://…/generate" dir="ltr"></label><label style="min-width:100%"><span>Token</span><input id="ret" type="password" value="${RE.token.replace(/"/g,'&quot;')}" dir="ltr"></label></div><div class="row"><label class="chk"><input type="checkbox" id="reo" ${RE.on?'checked':''}><span>${T('re_on')}</span></label></div>`}
+function initAgent(){_fi=document.createElement('input');_fi.type='file';_fi.hidden=true;document.body.appendChild(_fi);_fi.onchange=onFile;
+ $('#p-shots').addEventListener('click',e=>{const b=e.target.closest('[data-op]');if(!b)return;const i=+b.dataset.i,op=b.dataset.op;if(['frameA','frameB','clip'].includes(op))pickFile(i,op);else if(op==='remote')remoteShot(i);else shotOp(i,op)});
+ $('#p-shots').addEventListener('change',e=>{const d=e.target.dataset;if(d.k==='trans'){S.shots[+d.i].trans=e.target.value}});
+ $('#p-eng').addEventListener('input',e=>{if(e.target.id==='reu'){RE.url=e.target.value.trim();saveRE()}if(e.target.id==='ret'){RE.token=e.target.value;saveRE()}if(e.target.id==='reo'){RE.on=e.target.checked&&!!RE.url}})}
+
+;
+/* ============================================================
    MODULE app-ui v1.0 — transport, timeline, library (IndexedDB),
    i18n, export, registry + self-tests
    ============================================================ */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const I18N={en:{sub:'Write a Veo-style prompt, get a cinematic clip rendered entirely in your browser.',prompt:'Prompt or story',ph:'A giant piggy bank shaped truck drives on the highway among the traffic, warm dawn, natural colors, tele lens, shot in 35mm',aspect:'Aspect',dur:'Seconds',quality:'Quality',fps:'FPS',story:'Story mode',auto:'Auto',on:'On',off:'Off',hw:'Hollywood blockbuster mode',ttl:'Film title (optional)',ttl_ph:'auto',keys:'Photoreal keyframes (online, optional)',voice:'Narration preview',gen:'Generate',reroll:'New variation',play:'Play',pause:'Pause',export:'Export video',snap:'PNG frame',save:'Save to library',foot:'Procedural cinema engine: no servers, no model download.',t_ana:'Story analysis',t_shots:'Shots',t_lib:'Library',t_aud:'Audio & EQ',t_eng:'Engine',clips:'My clips',presets:'Prompt presets',vocab:'Vocabulary',music:'Music',amb:'Ambience',rev:'Reverb',eqauto:'Auto EQ from mood',empty:'Nothing here yet.',arc:'Mood arc',chars:'Characters',inferred:'inferred',words:'recognized words',load:'Open',del:'Delete',tests:'Run self-tests',reg:'Tool registry',saved:'Saved to library.',rec:'Recording in real time. Keep this tab open and in front.',done:'Done.',noprompt:'Write a prompt first.',ready:'shots ready',keysok:'keyframes ready',keysno:'Keyframes unreachable (a VPN may help); using the procedural renderer.'},
-fa:{sub:'یک پرامپت به سبک Veo بنویسید؛ کلیپ سینمایی کاملاً در مرورگر شما ساخته می‌شود.',prompt:'پرامپت یا داستان',ph:'یک کامیون غول‌پیکر به شکل قلک خوکی در اتوبان میان ترافیک حرکت می‌کند، سحر گرم، رنگ‌های طبیعی، لنز تله، فیلم ۳۵ میلی‌متر',aspect:'نسبت تصویر',dur:'ثانیه',quality:'کیفیت',fps:'فریم/ثانیه',story:'حالت داستان',auto:'خودکار',on:'روشن',off:'خاموش',hw:'حالت بلاک‌باستر هالیوودی',ttl:'عنوان فیلم (اختیاری)',ttl_ph:'خودکار',keys:'فریم‌های واقع‌نما (آنلاین، اختیاری)',voice:'پیش‌نمایش روایت',gen:'بساز',reroll:'نسخهٔ جدید',play:'پخش',pause:'مکث',export:'خروجی ویدیو',snap:'فریم PNG',save:'ذخیره در کتابخانه',foot:'موتور سینمای پروسیجرال: بدون سرور، بدون دانلود مدل.',t_ana:'تحلیل داستان',t_shots:'پلان‌ها',t_lib:'کتابخانه',t_aud:'صدا و اکولایزر',t_eng:'موتور',clips:'کلیپ‌های من',presets:'پرامپت‌های آماده',vocab:'واژگان',music:'موسیقی',amb:'صدای محیط',rev:'پژواک',eqauto:'اکولایزر خودکار از حس صحنه',empty:'هنوز چیزی نیست.',arc:'منحنی حس داستان',chars:'شخصیت‌ها',inferred:'حدس موتور',words:'واژه‌های شناخته‌شده',load:'باز کن',del:'حذف',tests:'اجرای آزمون‌ها',reg:'رجیستری ابزارها',saved:'در کتابخانه ذخیره شد.',rec:'ضبط بلادرنگ. این تب را باز و جلو نگه دارید.',done:'تمام شد.',noprompt:'ابتدا یک پرامپت بنویسید.',ready:'پلان آماده',keysok:'فریم کلیدی آماده',keysno:'فریم‌ها در دسترس نبود (شاید VPN لازم باشد)؛ از رندر پروسیجرال استفاده شد.'}};
+const I18N={en:{sub:'Write a Veo-style prompt, get a cinematic clip rendered entirely in your browser.',prompt:'Prompt or story',ph:'A giant piggy bank shaped truck drives on the highway among the traffic, warm dawn, natural colors, tele lens, shot in 35mm',aspect:'Aspect',dur:'Seconds',quality:'Quality',fps:'FPS',story:'Story mode',auto:'Auto',on:'On',off:'Off',hw:'Hollywood blockbuster mode',ttl:'Film title (optional)',ttl_ph:'auto',keys:'Photoreal keyframes (online, optional)',voice:'Narration preview',gen:'Generate',reroll:'New variation',play:'Play',pause:'Pause',export:'Export video',snap:'PNG frame',save:'Save to library',foot:'Procedural cinema engine: no servers, no model download.',t_dir:'Director',heroes:'heroes',world:'world',look:'look',tools:'Tools',re_t:'Remote model engine',re_d:'Optional. Point this at your own server (Wan, LTX, ComfyUI, any HTTP endpoint). POST JSON {prompt,camera,duration,aspect,seed,image?} returns a video file or {video_url}. Your token never leaves this browser except to that URL.',re_on:'I allow sending prompts and frames to this URL',re_off:'Remote engine is off: enter a URL and tick the permission box (Engine tab).',re_confirm:'Send this shot to the remote engine?',re_run:'Remote engine: shot',ops_frameA:'First frame',ops_frameB:'Last frame',ops_clip:'Video clip',ops_remote:'Remote',ops_extend:'Extend',ops_dup:'Duplicate',ops_del:'Delete',trans:'Transition',t_ana:'Story analysis',t_shots:'Shots',t_lib:'Library',t_aud:'Audio & EQ',t_eng:'Engine',clips:'My clips',presets:'Prompt presets',vocab:'Vocabulary',music:'Music',amb:'Ambience',rev:'Reverb',eqauto:'Auto EQ from mood',empty:'Nothing here yet.',arc:'Mood arc',chars:'Characters',inferred:'inferred',words:'recognized words',load:'Open',del:'Delete',tests:'Run self-tests',reg:'Tool registry',saved:'Saved to library.',rec:'Recording in real time. Keep this tab open and in front.',done:'Done.',noprompt:'Write a prompt first.',ready:'shots ready',keysok:'keyframes ready',keysno:'Keyframes unreachable (a VPN may help); using the procedural renderer.'},
+fa:{sub:'یک پرامپت به سبک Veo بنویسید؛ کلیپ سینمایی کاملاً در مرورگر شما ساخته می‌شود.',prompt:'پرامپت یا داستان',ph:'یک کامیون غول‌پیکر به شکل قلک خوکی در اتوبان میان ترافیک حرکت می‌کند، سحر گرم، رنگ‌های طبیعی، لنز تله، فیلم ۳۵ میلی‌متر',aspect:'نسبت تصویر',dur:'ثانیه',quality:'کیفیت',fps:'فریم/ثانیه',story:'حالت داستان',auto:'خودکار',on:'روشن',off:'خاموش',hw:'حالت بلاک‌باستر هالیوودی',ttl:'عنوان فیلم (اختیاری)',ttl_ph:'خودکار',keys:'فریم‌های واقع‌نما (آنلاین، اختیاری)',voice:'پیش‌نمایش روایت',gen:'بساز',reroll:'نسخهٔ جدید',play:'پخش',pause:'مکث',export:'خروجی ویدیو',snap:'فریم PNG',save:'ذخیره در کتابخانه',foot:'موتور سینمای پروسیجرال: بدون سرور، بدون دانلود مدل.',t_dir:'کارگردان',heroes:'قهرمان‌ها',world:'جهان',look:'لوک',tools:'ابزارها',re_t:'موتور مدل از راه دور',re_d:'اختیاری. آدرس سرور خودتان را بدهید (Wan، LTX، ComfyUI یا هر HTTP). درخواست POST با JSON شامل prompt، camera، duration، aspect، seed و image (اختیاری) ارسال می‌شود و پاسخ یک فایل ویدیو یا {video_url} است. توکن فقط به همان آدرس می‌رود.',re_on:'اجازه می‌دهم پرامپت و فریم به این آدرس فرستاده شود',re_off:'موتور راه‌دور خاموش است: آدرس بدهید و تیک اجازه را بزنید (تب موتور).',re_confirm:'این پلان به موتور راه‌دور فرستاده شود؟',re_run:'موتور راه‌دور: پلان',ops_frameA:'فریم اول',ops_frameB:'فریم آخر',ops_clip:'کلیپ ویدیو',ops_remote:'راه‌دور',ops_extend:'ادامه',ops_dup:'کپی',ops_del:'حذف',trans:'گذار',t_ana:'تحلیل داستان',t_shots:'پلان‌ها',t_lib:'کتابخانه',t_aud:'صدا و اکولایزر',t_eng:'موتور',clips:'کلیپ‌های من',presets:'پرامپت‌های آماده',vocab:'واژگان',music:'موسیقی',amb:'صدای محیط',rev:'پژواک',eqauto:'اکولایزر خودکار از حس صحنه',empty:'هنوز چیزی نیست.',arc:'منحنی حس داستان',chars:'شخصیت‌ها',inferred:'حدس موتور',words:'واژه‌های شناخته‌شده',load:'باز کن',del:'حذف',tests:'اجرای آزمون‌ها',reg:'رجیستری ابزارها',saved:'در کتابخانه ذخیره شد.',rec:'ضبط بلادرنگ. این تب را باز و جلو نگه دارید.',done:'تمام شد.',noprompt:'ابتدا یک پرامپت بنویسید.',ready:'پلان آماده',keysok:'فریم کلیدی آماده',keysno:'فریم‌ها در دسترس نبود (شاید VPN لازم باشد)؛ از رندر پروسیجرال استفاده شد.'}};
 const S={shots:[],cur:0,g:0,playing:false,keys:{},seedOff:0,lang:'en',busy:false,lastF:-1};
 const ASP={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960],'2.39:1':[1280,536]};
 const T=k=>(I18N[S.lang][k]||I18N.en[k]||k);
 const st=m=>{$('#st').textContent=m};
 function applyLang(){document.documentElement.lang=S.lang;document.documentElement.dir=S.lang==='fa'?'rtl':'ltr';$('#lang').textContent=S.lang==='fa'?'English':'فارسی';
  $$('[data-t]').forEach(e=>e.textContent=T(e.dataset.t));$$('[data-ph]').forEach(e=>e.placeholder=T(e.dataset.ph));
- const tabs=[['ana','t_ana'],['shots','t_shots'],['lib','t_lib'],['aud','t_aud'],['eng','t_eng']];
+ const tabs=[['ana','t_ana'],['dir','t_dir'],['shots','t_shots'],['lib','t_lib'],['aud','t_aud'],['eng','t_eng']];
  $('#tabs').innerHTML=tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${T(t[1])}</button>`).join('');
  $('#libtabs').innerHTML=[['clips','clips'],['pre','presets'],['voc','vocab']].map(t=>`<button data-lt="${t[0]}" class="${S.lt===t[0]?'on':''}">${T(t[1])}</button>`).join('');
  $('#play').textContent=T(S.playing?'pause':'play');showTab(S.tab||'ana');buildEQ();renderAll()}
-function showTab(t){S.tab=t;$$('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));if(t==='lib')libTab(S.lt||'clips');if(t==='eng')renderEngine()}
+function showTab(t){S.tab=t;$$('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));if(t==='lib')libTab(S.lt||'clips');if(t==='eng')renderEngine();if(t==='dir')renderDirector()}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)showTab(b.dataset.tab)};
 function libTab(n){S.lt=n;$('#lib-clips').style.display=n==='clips'?'block':'none';$('#lib-pre').style.display=n==='pre'?'block':'none';$('#lib-voc').style.display=n==='voc'?'block':'none';$$('#libtabs button').forEach(b=>b.classList.toggle('on',b.dataset.lt===n));if(n==='clips')renderClips();if(n==='pre')renderPresets();if(n==='voc')renderVocab()}
 $('#libtabs').onclick=e=>{const b=e.target.closest('button');if(b)libTab(b.dataset.lt)};
@@ -1743,11 +1826,11 @@ function locate(g){let a=0;for(let i=0;i<S.shots.length;i++){if(g<a+S.shots[i].d
 function frameAt(g){
  if(!S.shots.length)return;const{i,t}=locate(g),sh=S.shots[i];S.cur=i;
  const rp=renderScene(sh,t),lk=lookFor(sh,rp,Math.round(g*(+$('#fps').value)));
- const fk=S.shots.length>1?Math.min(1,t/.4,(sh.dur-t)/.4):Math.min(1,t/.3,(sh.dur-t)/.3);lk.exp*=.1+.9*fk;
- if(HW.on){const k=Math.exp(-t*6.5);if(i>0&&k>.01){lk.flash=.2*k;lk.roll+=Math.sin(g*70)*.006*k}const T_=total(),tT=hwTitleTime(T_);if(g>tT-.5)lk.exp*=1-.72*clamp((g-tT+.5)/1.2,0,1);
+ const pv=S.shots[i-1],fi_=(i===0||(pv&&pv.trans==='dip'))?Math.min(1,t/.4):1,fo_=(i===S.shots.length-1||sh.trans==='dip')?Math.min(1,(sh.dur-t)/.4):1;lk.exp*=.1+.9*Math.min(fi_,fo_);
+ if(HW.on){const k=Math.exp(-t*6.5);if(i>0&&k>.01){lk.flash=(pv&&pv.trans==='flash'?.42:.12)*k;lk.roll+=Math.sin(g*70)*.006*k}const T_=total(),tT=hwTitleTime(T_);if(g>tT-.5)lk.exp*=1-.72*clamp((g-tT+.5)/1.2,0,1);
   const it=overlayItems(S.shots,g);lk.titleA=drawOverlay(it,S.W,S.H)?1:0}else{drawOverlay([],S.W,S.H);lk.titleA=0}
- const key=S.keys[i];if(key){const u=t/sh.dur;lk.kt=u;lk.kx=(sh.cam.sign||1)*(u-.5)*.05*(sh.cam.move==='pan'||sh.cam.move==='track'||sh.cam.move==='orbit'?2:.6);lk.ky=(u-.5)*.012}
- if(Post.ok)Post.draw(lk,sc,dc,key||null,lk);else{const c=$('#o').getContext('2d');c.drawImage(sc,0,0,S.W,S.H)}
+ const key=keyFor(sh,t);if(key&&!(sh.key&&sh.key.video)){const u=t/sh.dur;lk.kt=u;lk.kx=(sh.cam.sign||1)*(u-.5)*.05*(sh.cam.move==='pan'||sh.cam.move==='track'||sh.cam.move==='orbit'?2:.6);lk.ky=(u-.5)*.012}
+ if(Post.ok)Post.draw(lk,sc,dc,key,lk);else{const c=$('#o').getContext('2d');c.drawImage(sc,0,0,S.W,S.H)}
  const T_=total();$('#bar i').style.width=(g/T_*100)+'%';const ph=$('#ph');if(ph)ph.style.left=(g/T_*100)+'%'}
 function renderAll(){renderTL();renderAna();renderShots();if(S.shots.length){frameAt(S.g)}}
 function renderTL(){const T_=total()||1;$('#tl').innerHTML=S.shots.map((s,i)=>`<div class="sg" style="width:${s.dur/T_*100}%;background:hsl(${MOODS[s.mood].hue},45%,26%)">${i+1} · ${s.mood}</div>`).join('')+'<b id="ph"></b>';$('#len').textContent=S.shots.length?`${S.shots.length} · ${total().toFixed(1)} s`:''}
@@ -1762,17 +1845,17 @@ async function generate(){
  if(single&&S.shots.length)S.shots[0].dur=+$('#dur').value;
  if(HW.on)directHollywood(S.shots);
  S.shots.forEach(s=>{s.seed=(s.seed+S.seedOff*7919)>>>0;delete s._prep});
- S.keys={};S.g=0;CLOUDKEY='';renderAll();frameAt(0);st(`${S.shots.length} ${T('ready')}`);
+ directorPlan(S.shots);S.g=0;CLOUDKEY='';renderAll();frameAt(0);st(`${S.shots.length} ${T('ready')}`);
  if($('#ai').checked)await fetchKeys()}
 async function fetchKeys(){let ok=0;for(let i=0;i<S.shots.length;i++){const s=S.shots[i];st(`Keyframe ${i+1}/${S.shots.length}…`);
-  try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),40000);const r=await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(aiPrompt(s))}?width=${S.W}&height=${S.H}&nologo=true&seed=${s.seed%99999}`,{signal:c.signal});clearTimeout(tm);if(!r.ok)throw 0;S.keys[i]=await createImageBitmap(await r.blob());ok++}catch(e){}}
+  try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),40000);const r=await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(aiPrompt(s))}?width=${S.W}&height=${S.H}&nologo=true&seed=${s.seed%99999}`,{signal:c.signal});clearTimeout(tm);if(!r.ok)throw 0;s.key={a:await createImageBitmap(await r.blob())};ok++}catch(e){}}
  st(ok?`${ok} ${T('keysok')}`:T('keysno'));frameAt(S.g)}
 $('#gen').onclick=generate;$('#hw').onchange=generate;$('#reroll').onclick=()=>{S.seedOff++;generate()};
 ['asp','qual','fps'].forEach(id=>$('#'+id).onchange=()=>{const g=S.g;setupSize();if(S.shots.length){renderAll();frameAt(g)}});
 
 /* ---------- transport ---------- */
 let AU=null,raf=0,vt=[];
-function stop(final){S.playing=false;cancelAnimationFrame(raf);if(AU){AU.stop();AU=null}vt.forEach(clearTimeout);vt=[];window.speechSynthesis&&speechSynthesis.cancel();$('#play').textContent=T('play');$('#exp').disabled=false}
+function stop(final){S.playing=false;pauseAll();cancelAnimationFrame(raf);if(AU){AU.stop();AU=null}vt.forEach(clearTimeout);vt=[];window.speechSynthesis&&speechSynthesis.cancel();$('#play').textContent=T('play');$('#exp').disabled=false}
 function run(record){
  return new Promise(done=>{
   if(!S.shots.length){generate();}
@@ -1818,7 +1901,7 @@ function renderShots(){
  const el=$('#p-shots');if(!S.shots.length){el.innerHTML=`<p style="color:var(--mut)">${T('empty')}</p>`;return}
  const sel=(i,k,v,o)=>`<label>${k}<select data-i="${i}" data-k="${k}">${o.map(x=>`<option${x===v?' selected':''}>${x}</option>`).join('')}</select></label>`;
  el.innerHTML=S.shots.map((s,i)=>`<div class="shot"><h3>#${i+1} <span>${s.text.replace(/</g,'&lt;')}</span></h3><div class="grid">${sel(i,'tod',s.tod,OPT.tod)}${sel(i,'weather',s.weather,OPT.weather)}${sel(i,'loc',s.loc,OPT.loc)}${sel(i,'kind',s.hero.kind||'',OPT.kind)}${sel(i,'move',s.cam.move,OPT.move)}${sel(i,'film',s.film,OPT.film)}${sel(i,'gradeBase',s.gradeBase,OPT.gradeBase)}${sel(i,'mood',s.mood,OPT.mood)}
- <label>lens ${s.cam.focal}mm<input type="range" data-i="${i}" data-k="focal" min="14" max="300" value="${s.cam.focal}"></label><label>sec<input type="number" data-i="${i}" data-k="dur" min="2" max="12" step=".5" value="${s.dur}"></label><label>DOF<input type="range" data-i="${i}" data-k="aperture" min="0" max="1" step=".05" value="${s.cam.aperture}"></label></div></div>`).join('')}
+ <label>lens ${s.cam.focal}mm<input type="range" data-i="${i}" data-k="focal" min="14" max="300" value="${s.cam.focal}"></label><label>${T('trans')}<select data-i="${i}" data-k="trans">${['cut','flash','dip'].map(x=>`<option${x===s.trans?' selected':''}>${x}</option>`).join('')}</select></label><label>sec<input type="number" data-i="${i}" data-k="dur" min="2" max="12" step=".5" value="${s.dur}"></label><label>DOF<input type="range" data-i="${i}" data-k="aperture" min="0" max="1" step=".05" value="${s.cam.aperture}"></label></div><div class="row">${['frameA','frameB','clip','remote','extend','dup','up','down','del'].map(o=>`<button data-op="${o}" data-i="${i}">${{up:'↑',down:'↓'}[o]||T('ops_'+o)}</button>`).join('')}</div></div>`).join('')}
 $('#p-shots').oninput=e=>{const d=e.target.dataset;if(d.k==null)return;const s=S.shots[+d.i],v=e.target.value;
  if(d.k==='focal'){s.cam.focal=+v;const lb=e.target.parentNode;lb.firstChild.textContent='lens '+v+'mm'}else if(d.k==='dur')s.dur=clamp(+v||6,2,12);else if(d.k==='aperture')s.cam.aperture=+v;
  else if(d.k==='move')s.cam.move=v;else if(d.k==='kind'){s.hero=Object.assign({},s.hero,{kind:v||null,scale:s.hero.scale||1,count:s.hero.count||1})}else s[d.k]=v;
@@ -1829,7 +1912,7 @@ const DB=new Promise((ok,no)=>{try{const r=indexedDB.open('yazdi-video-lab',1);r
 const idb=async(m,f)=>{const d=await DB;return new Promise((ok,no)=>{const t=d.transaction('clips',m),r=f(t.objectStore('clips'));t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)})};
 async function saveClip(){if(!S.shots.length)return st(T('noprompt'));
  const c=document.createElement('canvas');c.width=320;c.height=Math.round(320*S.H/S.W);frameAt(0);c.getContext('2d').drawImage($('#o'),0,0,c.width,c.height);
- const clean=S.shots.map(s=>JSON.parse(JSON.stringify(s,(k,v)=>k==='_prep'||k==='_pv'||k==='_sun'?undefined:v)));
+ const clean=S.shots.map(s=>JSON.parse(JSON.stringify(s,(k,v)=>k==='_prep'||k==='_pv'||k==='_sun'||k==='key'?undefined:v)));
  const rec={id:'c'+Date.now(),title:$('#txt').value.slice(0,60),prompt:$('#txt').value,shots:clean,thumb:c.toDataURL('image/jpeg',.7),created:Date.now(),asp:$('#asp').value};
  if(S.lastBlob){rec.blob=S.lastBlob.blob;rec.ext=S.lastBlob.ext}
  try{await idb('readwrite',s=>s.put(rec));st(T('saved'));if(S.tab==='lib')renderClips()}catch(e){delete rec.blob;await idb('readwrite',s=>s.put(rec));st(T('saved'))}}
@@ -1840,7 +1923,7 @@ $('#lib-clips').onclick=async e=>{const b=e.target.closest('button');if(!b)retur
  if(b.dataset.d){await idb('readwrite',s=>s.delete(id));return renderClips()}
  const c=await idb('readonly',s=>s.get(id));if(!c)return;
  if(b.dataset.v){const a=document.createElement('a');a.href=URL.createObjectURL(c.blob);a.download=c.title.slice(0,20)+'.'+c.ext;a.click();return}
- stop();$('#txt').value=c.prompt;$('#asp').value=c.asp||'16:9';setupSize();S.shots=c.shots;S.keys={};S.g=0;renderAll();st(T('load')+': '+c.title)};
+ stop();$('#txt').value=c.prompt;$('#asp').value=c.asp||'16:9';setupSize();S.shots=c.shots;directorPlan(S.shots);S.g=0;renderAll();st(T('load')+': '+c.title)};
 function renderPresets(){$('#lib-pre').innerHTML=PRESETS.map((p,i)=>`<button class="pre" data-p="${i}"><b>${p.t}</b><span>${p.p.replace(/</g,'&lt;').slice(0,150)}</span></button>`).join('')}
 $('#lib-pre').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('#txt').value=PRESETS[+b.dataset.p].p;generate()};
 function renderVocab(){let h='';for(const c in D){h+=`<div style="margin-bottom:8px"><b style="color:var(--ac);font-size:12px">${CATL[c]||c}</b><br>`;for(const id in D[c])h+=`<span class="chip vw" data-w="${D[c][id].split('|')[0]}">${id}<i>${D[c][id].split('|').length}</i></span>`;h+='</div>'}$('#lib-voc').innerHTML=`<p style="color:var(--mut);font-size:12px">${VOCAB_SIZE} ${T('words')}</p>`+h}
@@ -1861,6 +1944,9 @@ $('#eqauto').onchange=e=>{AUD.auto=e.target.checked};
 
 /* ---------- registry + self-tests ---------- */
 const REGISTRY=[
+ ...TOOLS.map(t=>Object.assign({name:'tool-'+t.id,test:()=>t.id==='frames2video'?[typeof createImageBitmap==='function','createImageBitmap']:t.id==='clip2film'?[!!document.createElement('video').canPlayType,'video element']:t.id==='extend'||t.id==='scenebuilder'?[typeof shotOp==='function','shot ops']:[true,'built in']},t)),
+ {name:'director-agent',v:'1.0.0',purpose:'Plan story: bible, acts, tool per shot, transitions',iface:'directorPlan(shots)',deps:'lexicon',perm:'none',test:()=>{const sh=buildStory(PRESETS[8].p);directorPlan(sh);const P=directorPlan(sh);return[P.shots.length===3&&P.shots[2].act==='resolution'&&P.shots[2].trans==='dip','3 acts, last shot dips']}},
+ {name:'remote-engine',v:'1.0.0',purpose:'Optional HTTP adapter for external video models',iface:'remoteShot(i)',deps:'fetch',perm:'network (explicit, per shot)',test:()=>[RE.on===false||!!RE.url,RE.on?'enabled':'off (default)']},
  {name:'yazdi-lexicon',v:'1.0.0',purpose:'Bilingual EN/FA prompt understanding: time, weather, place, subject, shape shells, lens, film, grade, mood, characters, story splitting',iface:'analyze(text,inherit,idx), buildStory(text,opts), aiPrompt(spec)',deps:'none',perm:'none',test:()=>{const s=analyze(PRESETS[0].p,{},0);return[s.tod==='dawn'&&s.loc==='highway'&&s.hero.kind==='truck'&&s.hero.shell&&s.hero.shell.kind==='pig'&&s.cam.focal>=150&&s.film==='f35'&&s.gradeBase==='natural','demo prompt parsed']}},
  {name:'yazdi-lexicon-fa',v:'1.0.0',purpose:'Persian understanding incl. ZWNJ normalisation',iface:'same',deps:'lexicon',perm:'none',test:()=>{const s=analyze(PRESETS[10].p,{},0);return[s.tod==='dawn'&&s.loc==='highway'&&s.hero.shell&&s.hero.shell.kind==='pig'&&s.cam.focal>=150,'persian prompt parsed']}},
  {name:'yazdi-story',v:'1.0.0',purpose:'Split a story into shots with continuity and mood arc',iface:'splitStory(text), buildStory',deps:'lexicon',perm:'none',test:()=>{const a=buildStory(PRESETS[8].p);return[a.length===3&&a[2].loc==='desert','3 shots, place carried over']}},
@@ -1870,14 +1956,14 @@ const REGISTRY=[
  {name:'yazdi-audio',v:'1.0.0',purpose:'Generative score, ambience, 8-band EQ, analyser',iface:'startAudio(shots,opts), setEQ, setPreset',deps:'webaudio',perm:'audio output (user gesture)',test:()=>[!!(window.AudioContext||window.webkitAudioContext),'AudioContext']}, 
  {name:'yazdi-library',v:'1.0.0',purpose:'IndexedDB clip library',iface:'saveClip, renderClips',deps:'indexeddb',perm:'local storage',test:()=>[!!window.indexedDB,'IndexedDB']},
  {name:'yazdi-export',v:'1.0.0',purpose:'Real-time MP4/WebM recording of picture and sound',iface:'run(true)',deps:'MediaRecorder',perm:'none',test:()=>[!!window.MediaRecorder,'MediaRecorder']}];
-function renderEngine(){$('#p-eng').innerHTML=`<h2>${T('reg')}</h2><button id="rt">${T('tests')}</button><table><tr><th>tool</th><th>v</th><th>deps</th><th>permissions</th><th></th></tr>${REGISTRY.map((r,i)=>`<tr><td><b>${r.name}</b><br><span style="color:var(--mut)">${r.purpose}<br><code>${r.iface}</code></span></td><td>${r.v}</td><td>${r.deps}</td><td>${r.perm}</td><td id="rt${i}">–</td></tr>`).join('')}</table>`;
+function renderEngine(){$('#p-eng').innerHTML=remotePanel()+`<h2 style="margin-top:12px">${T('reg')}</h2><button id="rt">${T('tests')}</button><table><tr><th>tool</th><th>v</th><th>deps</th><th>permissions</th><th></th></tr>${REGISTRY.map((r,i)=>`<tr><td><b>${r.name}</b><br><span style="color:var(--mut)">${r.purpose}<br><code>${r.iface}</code></span></td><td>${r.v}</td><td>${r.deps}</td><td>${r.perm}</td><td id="rt${i}">–</td></tr>`).join('')}</table>`;
  $('#rt').onclick=()=>{REGISTRY.forEach((r,i)=>{let o;try{o=r.test()}catch(e){o=[false,e.message]}$('#rt'+i).innerHTML=`<span class="${o[0]?'ok':'bad'}">${o[0]?'PASS':'FAIL'}</span><br><small>${o[1]}</small>`});frameAt(S.g)}}
 $('#lang').onclick=()=>{const old=S.lang;S.lang=old==='fa'?'en':'fa';const t=$('#txt');if(t.value===PRESETS[old==='fa'?10:0].p){t.value=PRESETS[S.lang==='fa'?10:0].p;generate()}applyLang()};
 
 /* ---------- boot ---------- */
 S.tab='ana';S.lt='clips';
 S.lang=/^fa/i.test(navigator.language||'')?'fa':'en';
-setupSize();applyLang();
+initAgent();setupSize();applyLang();
 $('#txt').value=PRESETS[S.lang==='fa'?10:0].p;
 generate();
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
