@@ -11,13 +11,15 @@
 <style>
 :root{--bg:#07080a;--p1:#0d0f13;--p2:#12151b;--ln:#1e232c;--tx:#e6e9ef;--mut:#8a93a3;--ac:#ffb347;--ac2:#5cc8ff;--ok:#6fe3a1;--bad:#ff7a7a}
 *{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden}
 html,body{background:var(--bg);color:var(--tx);font:15px/1.55 "Vazirmatn","Plus Jakarta Sans",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--ln);flex-wrap:wrap}
 h1{font-size:17px;font-weight:700;letter-spacing:.01em}h1 b{color:var(--ac)}
 header small{color:var(--mut);font-size:12px;flex:1;min-width:160px}
 main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;padding:14px 16px;max-width:1500px;margin:auto}
-@media(max-width:940px){main{grid-template-columns:1fr}.mon{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:6px}}
+main>div{min-width:0}section.card{min-width:0}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr)}.mon{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:6px}}
 section.card{background:var(--p1);border:1px solid var(--ln);border-radius:10px;padding:12px}
 section.card+section.card{margin-top:12px}
 h2{font-size:13px;font-weight:600;margin-bottom:8px;color:var(--ac);letter-spacing:.03em;text-transform:uppercase}
@@ -44,7 +46,7 @@ label.chk input{width:auto}
 .chip{display:inline-flex;gap:5px;align-items:center;background:var(--p2);border:1px solid var(--ln);border-radius:99px;padding:2px 10px;font-size:12px;margin:2px 3px 2px 0}
 .chip i{font-style:normal;color:var(--mut);font-size:11px}.chip.inf{opacity:.6;border-style:dashed}.chip.m{border-color:var(--ac);color:var(--ac)}
 .shot{border:1px solid var(--ln);border-radius:8px;padding:10px;margin-bottom:10px;background:var(--p2)}
-.shot h3{font-size:13px;font-weight:600;margin-bottom:6px;display:flex;gap:8px}.shot h3 span{color:var(--mut);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.shot h3{font-size:13px;font-weight:600;margin-bottom:6px;display:flex;gap:8px}.shot h3 span{min-width:0;color:var(--mut);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
 .grid label{font-size:11px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
 .grid select,.grid input{padding:5px 6px;font-size:13px}
@@ -78,9 +80,11 @@ footer{padding:14px 16px;color:var(--mut);font-size:12px;text-align:center}
    <label><span data-t="story"></span><select id="story"><option value="auto" data-t="auto"></option><option value="on" data-t="on"></option><option value="off" data-t="off"></option></select></label>
   </div>
   <div class="row">
+   <label class="chk"><input type="checkbox" id="hw" checked><span data-t="hw"></span></label>
    <label class="chk"><input type="checkbox" id="ai"><span data-t="keys"></span></label>
    <label class="chk"><input type="checkbox" id="vo"><span data-t="voice"></span></label>
   </div>
+  <div class="row"><label><span data-t="ttl"></span><input id="ttl" maxlength="40" data-ph="ttl_ph"></label></div>
   <div class="row"><button class="go" id="gen" data-t="gen"></button><button id="reroll" data-t="reroll"></button></div>
  </section>
  <section class="card">
@@ -476,7 +480,7 @@ function aiPrompt(s){
  const hn={person:'a person',creature:'a giant creature'};const h=s.hero&&s.hero.kind?(s.hero.shell?`a giant ${s.hero.shell.noun}-shaped ${s.hero.kind==='creature'?'creature':s.hero.kind}`:(hn[s.hero.kind]||'a '+s.hero.kind)):'';
  const lens=s.cam.focal>=120?'telephoto lens, compressed perspective, shallow depth of field':s.cam.focal<=24?'wide angle lens':'35mm lens';
  const orig=/[\u0621-\u06D3]/.test(s.text)?'':s.text+', ';
- return `${orig}${h} ${L[s.loc]||''}, ${T[s.tod]||''}, ${W[s.weather]||''}, ${lens}, shot on ${s.film==='f16'?'16mm':s.film==='f70'?'70mm IMAX':'35mm'} film, ${s.gradeBase==='natural'?'natural colors':s.gradeBase+' color grade'}, ${s.mood} mood, photorealistic cinematic still`.replace(/\s+,/g,',').replace(/,\s*,/g,',')}
+ return `${orig}${h} ${L[s.loc]||''}, ${T[s.tod]||''}, ${W[s.weather]||''}, ${lens}, shot on ${s.film==='f16'?'16mm':s.film==='f70'?'70mm IMAX':'35mm'} film, ${s.gradeBase==='natural'?'natural colors':s.gradeBase+' color grade'}, ${s.mood} mood, photorealistic cinematic still${typeof HW!=='undefined'&&HW.on?', Hollywood blockbuster movie frame, anamorphic lens, volumetric light, film grain, teal and orange grade':''}`.replace(/\s+,/g,',').replace(/,\s*,/g,',')}
 
 /* ---------- presets library ---------- */
 const PRESETS=[
@@ -1420,9 +1424,9 @@ function HERODRAW(hs){
    grain, vignette, gate weave. No libraries.
    ============================================================ */
 const Post=(()=>{
- let gl,cv,prog1,prog2,tex={},fbo,fbt,w=0,h=0,qb,ok=false;
+ let titleCv=null,titleDirty=false,gl,cv,prog1,prog2,tex={},fbo,fbt,w=0,h=0,qb,ok=false;
  const VS='attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
- const FS1=`precision highp float;varying vec2 v;uniform sampler2D uS,uD,uK;uniform vec2 uR;uniform float uFocus,uCoc,uBloom,uHal,uAna,uRoll,uUseKey,uKt,uKx,uKy,uAsp;uniform vec2 uSun;uniform float uSunA;
+ const FS1=`precision highp float;varying vec2 v;uniform sampler2D uS,uD,uK;uniform vec2 uR;uniform float uFocus,uCoc,uBloom,uHal,uAna,uRoll,uUseKey,uKt,uKx,uKy,uAsp;uniform vec2 uSun;uniform float uSunA,uRays;
  const float PI=3.14159265;
  float dz(float g){return exp2(g*12.)-1.;}
  vec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
@@ -1451,8 +1455,9 @@ const Post=(()=>{
   if(uAna>0.){vec3 st=vec3(0.);for(int i=-8;i<=8;i++){float k=float(i);vec3 s=src(uv+vec2(k*16./uR.x,0.));st+=max(s-.78,0.)*exp(-abs(k)*.28);}col+=st*vec3(.25,.45,1.)*uAna*.18;}
   if(uSunA>0.){vec2 d=(uv-uSun);d.x*=uAsp;float l=length(d);col+=vec3(1.,.82,.55)*exp(-l*5.)*uSunA*.08;
    vec2 axis=(vec2(.5)-uSun);for(int i=1;i<4;i++){vec2 p=uSun+axis*float(i)*.55;vec2 e=uv-p;e.x*=uAsp;float r=length(e);col+=vec3(.5,.7,1.)*smoothstep(.05+float(i)*.012,.0,r)*.05*uSunA;}}
+  if(uRays>0.&&uSunA>0.){vec2 dl=(uSun-uv)/28.*.94;vec2 pp=uv;vec3 r=vec3(0.);float dec=1.;for(int i=0;i<28;i++){pp+=dl;vec3 s=src(pp);float m=max(dot(s,vec3(.33))-.5,0.);r+=vec3(m)*dec;dec*=.95;}col+=r/28.*vec3(1.,.8,.55)*uRays*uSunA*1.6;}
   gl_FragColor=vec4(col,1.);}`;
- const FS2=`precision highp float;varying vec2 v;uniform sampler2D uT;uniform vec2 uR;uniform float uFrame,uGrain,uGrainSz,uVig,uCA,uExp,uCon,uSat,uTemp,uBW,uSepia,uVHS,uWeave,uFlick,uFade,uLift,uToe;uniform vec3 uShadow,uHigh;uniform float uAsp;
+ const FS2=`precision highp float;varying vec2 v;uniform sampler2D uT;uniform vec2 uR;uniform float uFrame,uGrain,uGrainSz,uVig,uCA,uExp,uCon,uSat,uTemp,uBW,uSepia,uVHS,uWeave,uFlick,uFade,uLift,uToe;uniform vec3 uShadow,uHigh;uniform float uAsp,uBars,uFlash,uDust,uTitleA,uSplit;uniform sampler2D uTitle;
  float hash(vec2 p){p=fract(p*vec2(443.897,441.423));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
  vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
  void main(){
@@ -1467,6 +1472,7 @@ const Post=(()=>{
   col=mix(col,vec3(lum),1.-uSat);
   col+=uShadow*(1.-smoothstep(0.,.55,lum))*.12+uHigh*smoothstep(.45,1.,lum)*.12;
   col.r+=uTemp*.05;col.b-=uTemp*.05;
+  col+=uShadow*(1.-smoothstep(0.,.5,lum))*.1*uSplit+uHigh*smoothstep(.4,1.,lum)*.1*uSplit;
   col=(col-.5)*uCon+.5+uLift;col=max(col,0.);
   col=mix(col,aces(col*.92),.82);
   col=mix(col,vec3(smoothstep(0.,1.,col.g*.7+col.r*.2+col.b*.1)),uBW);
@@ -1475,6 +1481,10 @@ const Post=(()=>{
   float g=(hash(floor(uv*uR/uGrainSz)+fr*vec2(.37,.71))+hash(floor(uv*uR/uGrainSz)*1.3-fr*vec2(.5,.2))-1.)*uGrain;
   col+=g*(.55+.6*(1.-sl));
   col*=1.-uVig*smoothstep(.25,1.05,sqrt(rr)*1.15);
+  if(uDust>0.){float dust=0.;for(int L=0;L<3;L++){float fl=float(L);vec2 q=uv*vec2(uAsp,1.)*(6.+fl*5.);q.y+=fr*.012*(1.+fl);q.x+=sin(fr*.02+fl)*.5;vec2 id=floor(q);vec2 f=fract(q)-.5;float h=hash(id+fl*17.);vec2 o2=(vec2(hash(id+3.),hash(id+7.))-.5)*.6;dust+=step(.88,h)*smoothstep(.07+.02*fl,.0,length(f-o2))*(.4+.6*hash(id+11.))*(.5+.5*sin(fr*.05+h*30.));}col+=dust*uDust*vec3(1.,.9,.75)*.45;}
+  col+=vec3(1.,.82,.62)*uFlash+vec3(1.,.3,.08)*uFlash*.5*smoothstep(.6,1.,uv.x);
+  if(uTitleA>0.){vec4 tt=texture2D(uTitle,uv);col=mix(col,tt.rgb,tt.a*uTitleA);}
+  if(uBars>0.&&(uv.y<uBars||uv.y>1.-uBars))col=vec3(0.);
   gl_FragColor=vec4(clamp(col,0.,1.),1.);}`;
  function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
  function pr(f){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,VS));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p}
@@ -1483,7 +1493,7 @@ const Post=(()=>{
   cv=canvas;w=cv.width=W_;h=cv.height=H_;
   try{gl=cv.getContext('webgl',{preserveDrawingBuffer:true,antialias:false,alpha:false});if(!gl)throw 0;
    prog1=pr(FS1);prog2=pr(FS2);qb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-   tex.s=mkTex();tex.d=mkTex();tex.k=mkTex();fbt=mkTex();gl.bindTexture(gl.TEXTURE_2D,fbt);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,fbt,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);ok=true}catch(e){console.warn('WebGL post unavailable',e);ok=false}
+   tex.s=mkTex();tex.d=mkTex();tex.k=mkTex();tex.t=mkTex();fbt=mkTex();gl.bindTexture(gl.TEXTURE_2D,fbt);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,fbt,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);ok=true}catch(e){console.warn('WebGL post unavailable',e);ok=false}
   return ok}
  function resize(W_,H_){if(!gl)return;w=cv.width=W_;h=cv.height=H_;gl.bindTexture(gl.TEXTURE_2D,fbt);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)}
  const U=(p,n,...v)=>{const l=gl.getUniformLocation(p,n);if(l==null)return;v.length===3?gl.uniform3f(l,...v):v.length===2?gl.uniform2f(l,...v):gl.uniform1f(l,v[0])};
@@ -1496,15 +1506,16 @@ const Post=(()=>{
   up(tex.s,scene,0);up(tex.d,depth,1);if(key)up(tex.k,key,2);
   gl.uniform1i(gl.getUniformLocation(prog1,'uS'),0);gl.uniform1i(gl.getUniformLocation(prog1,'uD'),1);gl.uniform1i(gl.getUniformLocation(prog1,'uK'),2);
   U(prog1,'uR',w,h);U(prog1,'uAsp',w/h);U(prog1,'uFocus',p.focus);U(prog1,'uCoc',p.coc);U(prog1,'uBloom',p.bloom);U(prog1,'uHal',p.halation);U(prog1,'uAna',p.ana);U(prog1,'uRoll',p.roll);
-  U(prog1,'uUseKey',key?1:0);U(prog1,'uKt',p.kt||0);U(prog1,'uKx',p.kx||0);U(prog1,'uKy',p.ky||0);U(prog1,'uSun',p.sunX,p.sunY);U(prog1,'uSunA',p.sunA);
+  U(prog1,'uUseKey',key?1:0);U(prog1,'uKt',p.kt||0);U(prog1,'uKx',p.kx||0);U(prog1,'uKy',p.ky||0);U(prog1,'uSun',p.sunX,p.sunY);U(prog1,'uSunA',p.sunA);U(prog1,'uRays',p.rays||0);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.drawArrays(gl.TRIANGLES,0,3);
   /* pass 2 */
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.useProgram(prog2);const a2=gl.getAttribLocation(prog2,'a');gl.enableVertexAttribArray(a2);gl.vertexAttribPointer(a2,2,gl.FLOAT,false,0,0);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,fbt);gl.uniform1i(gl.getUniformLocation(prog2,'uT'),0);
   U(prog2,'uR',w,h);U(prog2,'uAsp',w/h);U(prog2,'uFrame',p.frame);U(prog2,'uGrain',p.grain);U(prog2,'uGrainSz',p.grainSz);U(prog2,'uVig',p.vig);U(prog2,'uCA',p.ca);U(prog2,'uExp',p.exp);U(prog2,'uCon',p.con);U(prog2,'uSat',p.sat);U(prog2,'uTemp',p.temp);
-  U(prog2,'uBW',p.bw);U(prog2,'uSepia',p.sepia);U(prog2,'uVHS',p.vhs);U(prog2,'uWeave',p.weave);U(prog2,'uFlick',p.flick);U(prog2,'uFade',p.fade);U(prog2,'uLift',p.lift||0);U(prog2,'uToe',0);U(prog2,'uShadow',...p.shadow);U(prog2,'uHigh',...p.high);
+  U(prog2,'uBW',p.bw);U(prog2,'uSepia',p.sepia);U(prog2,'uVHS',p.vhs);U(prog2,'uWeave',p.weave);U(prog2,'uFlick',p.flick);U(prog2,'uFade',p.fade);U(prog2,'uLift',p.lift||0);U(prog2,'uToe',0);U(prog2,'uShadow',...p.shadow);U(prog2,'uHigh',...p.high);U(prog2,'uBars',p.bars||0);U(prog2,'uFlash',p.flash||0);U(prog2,'uDust',p.dust||0);U(prog2,'uSplit',p.split||0);U(prog2,'uTitleA',p.titleA||0);
+  if(p.titleA>0&&titleCv){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tex.t);if(titleDirty){gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,titleCv);titleDirty=false}gl.uniform1i(gl.getUniformLocation(prog2,'uTitle'),1);gl.activeTexture(gl.TEXTURE0)}
   gl.drawArrays(gl.TRIANGLES,0,3);return true}
- return{init,resize,draw,get ok(){return ok},get canvas(){return cv}}})();
+ return{init,resize,draw,setTitle(c){titleCv=c;titleDirty=true},get ok(){return ok},get canvas(){return cv}}})();
 
 /* ---------- look builder: shot spec -> post parameters ---------- */
 function lookFor(spec,rp,frame){
@@ -1531,7 +1542,101 @@ function lookFor(spec,rp,frame){
  else if(g==='natural'){p.sat*=.98;p.con*=.97}
  if(spec.tod==='night'||spec.tod==='blue'){p.exp*=1.12;p.bloom*=1.25}
  if(spec.tod==='dawn'||spec.tod==='golden'||spec.tod==='sunset'){p.halation=Math.max(p.halation,.3)}
+ if(typeof HW!=='undefined'&&HW.on&&!['bw','sepia','vhs'].includes(f))hollywoodLook(spec,p,rp);
  return p}
+
+;
+/* ============================================================
+   MODULE hollywood v1.0 — "blockbuster" director + look + titles + trailer sound.
+   Ingredients (from cinematography/trailer practice): scope letterbox,
+   teal/orange split-tone, lifted blacks + filmic shoulder, shallow DOF,
+   anamorphic streaks, halation, volumetric god-rays, dust in the beam,
+   motivated camera moves, cut flash + shake, tagline/title cards,
+   braam + risers + impacts + sub drop + building pulse.
+   ============================================================ */
+const HW={on:true,title:''};
+const TAGS={
+ en:{epic:['EVERY LEGEND HAS A BEGINNING','THE FATE OF EVERYTHING IS AT STAKE'],tense:['NOTHING IS WHAT IT SEEMS','THERE IS NO TURNING BACK'],horror:['SOME DOORS SHOULD STAY CLOSED','YOU ARE NOT ALONE'],ominous:['SOMETHING IS COMING','THE DARKNESS KNOWS YOUR NAME'],mysterious:['THE TRUTH IS OUT THERE','NOT EVERYTHING WANTS TO BE FOUND'],romantic:['SOME STORIES FIND YOU','LOVE HAS ITS OWN ROAD'],hopeful:['EVERY DAWN BEGINS AGAIN','THE JOURNEY STARTS NOW'],whimsical:['THE WORLD IS ABOUT TO GET BIGGER','EXPECT THE UNEXPECTED'],joyful:['THIS SEASON, FEEL EVERYTHING','THE ADVENTURE OF A LIFETIME'],action:['NO BRAKES. NO MERCY.','THIS TIME, IT IS PERSONAL'],scifi:['BEYOND THE EDGE OF TOMORROW','THE FUTURE IS WATCHING'],melancholic:['SOME THINGS NEVER LEAVE','REMEMBER ME'],calm:['FIND YOUR WAY HOME','THE QUIET BEFORE EVERYTHING'],dreamy:['DREAM LOUDER','NOTHING IS AS IT SEEMS'],documentary:['A TRUE STORY OF OUR WORLD','THE WORLD AS IT IS'],nostalgic:['ONCE UPON A TIME','THE SUMMER WE NEVER FORGOT']},
+ fa:{epic:['هر افسانه‌ای از یک آغاز می‌آید','سرنوشت همه‌چیز در گروست'],tense:['هیچ‌چیز آن نیست که می‌نماید','راه بازگشتی نیست'],horror:['بعضی درها باید بسته بمانند','تو تنها نیستی'],ominous:['چیزی در راه است','تاریکی نام تو را می‌داند'],mysterious:['حقیقت آن بیرون است','هر رازی نمی‌خواهد پیدا شود'],romantic:['بعضی قصه‌ها خودشان تو را پیدا می‌کنند','عشق راه خودش را دارد'],hopeful:['هر سپیده‌دم یک آغاز تازه است','سفر از همین‌جا شروع می‌شود'],whimsical:['دنیا قرار است بزرگ‌تر شود','منتظر غیرمنتظره باش'],joyful:['ماجراجویی یک عمر','این فصل، همه‌چیز را حس کن'],action:['بی ترمز. بی رحم.','این بار شخصی است'],scifi:['آن سوی مرز فردا','آینده نگاه می‌کند'],melancholic:['بعضی چیزها هرگز نمی‌روند','مرا به یاد بیاور'],calm:['راه خانه را پیدا کن','آرامش پیش از همه‌چیز'],dreamy:['بلندتر رؤیا ببین','هیچ‌چیز آن نیست که می‌نماید'],documentary:['روایتی واقعی از دنیای ما','دنیا همان‌طور که هست'],nostalgic:['روزی روزگاری','تابستانی که فراموش نمی‌شود']}};
+const isFA=t=>/[\u0621-\u06D3]/.test(t||'');
+const hwTitleTime=T=>Math.max(T*.5,T-2.8);
+function autoTitle(s){
+ const fa=isFA(s.text);if(fa){let w=s.text.split(/[\s،,.]+/).filter(x=>x.length>1).slice(0,4);while(w.length>1&&/^(در|و|را|از|به|با|که|بر|تا|یک)$/.test(w[w.length-1]))w.pop();return w.slice(0,3).join(' ')}
+ const h=s.hero||{};const K=(h.kind||'').toUpperCase();
+ if(h.shell&&h.kind)return('THE '+(h.shell.noun||h.shell.kind||'')+' '+K).toUpperCase().replace(/\s+/g,' ');
+ if(K&&K!=='CREATURE')return'THE LAST '+K;
+ if(K)return'THE CREATURE';
+ const LOC={highway:'THE LONG ROAD',city:'CITY OF LIGHTS',desert:'THE DUNES',forest:'THE DEEP WOODS',mountain:'THE SUMMIT',sea:'THE OPEN SEA',field:'THE GOLDEN FIELD',space:'BEYOND',arctic:'THE WHITE SILENCE',room:'THE ROOM'};
+ return LOC[s.loc]||'THE JOURNEY'}
+/* director: choose coverage, move, lens feel, grade when the writer didn't */
+function directHollywood(shots){
+ if(!shots.length)return;const MV=['crane','track','push','orbit','push','track'],fa=isFA(shots[0].text),n=shots.length;
+ const bank=lang=>lang?TAGS.fa:TAGS.en;
+ shots.forEach((s,i)=>{
+  s.hw=true;
+  const gr=s.tokens.some(t=>t.cat==='grade');s.hwGrade=!gr;
+  if(!s.explicit.move&&s.cam.move==='static'){s.cam.move=n===1?'push':(i===n-1?'pull':MV[i%MV.length])}
+  if(s.cam.focal>=45)s.cam.aperture=Math.max(s.cam.aperture,.6);
+  if(!gr&&s.gradeBase==='natural')s.gradeBase='tealorange';
+  const tg=bank(fa)[s.mood]||bank(fa).epic;s.tag=tg[(i+(s.seed%2))%tg.length]});
+ shots[0].title=(HW.title||'').trim()||autoTitle(shots[0]);
+ shots[0].presents=fa?'علیرضا یزدی تقدیم می‌کند':'ALIREZA YAZDI PRESENTS'}
+function hollywoodLook(s,p,rp){
+ const mood=s.mood,asp=W/H;
+ p.bars=asp>1.5&&asp<2.3?(1-asp/2.39)/2:0;
+ p.split=s.hwGrade===false?.5:2;
+ p.rays=.85;p.dust=.5;p.halation=Math.max(p.halation,.38);p.bloom*=1.15;if(!p.ana)p.ana=.55;
+ p.lift=(p.lift||0)+.005;p.con*=1.1;p.grain=Math.max(p.grain,.036);p.vig*=1.12;p.ca=Math.max(p.ca,.0018);
+ if(s.hwGrade!==false){
+  if(['horror','ominous','tense','mysterious'].includes(mood)){p.shadow=[-.1,.6,.45];p.high=[.55,.5,.2];p.sat*=.86}
+  else if(['romantic','hopeful','nostalgic','joyful','whimsical','calm','dreamy'].includes(mood)){p.shadow=[.15,.3,.55];p.high=[1,.55,.12];p.sat*=1.03}
+  else if(mood==='scifi'){p.shadow=[.1,.4,.85];p.high=[.3,.6,1]}
+  else{p.shadow=[-.2,.5,.68];p.high=[.88,.46,-.1]}}
+}
+/* title/overlay timeline (global seconds g) -> text items */
+function overlayItems(shots,g){
+ if(!HW.on||!shots.length)return[];const T=shots.reduce((a,s)=>a+s.dur,0),out=[],fa=isFA(shots[0].text);
+ const fio=(t,a,b,f)=>clamp(Math.min((t-a)/f,(b-t)/f),0,1);
+ const pr=shots[0].presents;if(pr)out.push({t:pr,a:fio(g,.5,2.4,.5),y:.5,k:.032,ls:.35,w:500});
+ let a0=0;shots.forEach((s,i)=>{const L=g-a0;if(s.tag&&s.dur>=4&&g<hwTitleTime(T)-.4&&(i>0||g>2.7)){out.push({t:s.tag,a:fio(L,i?.5:.3,Math.min(s.dur-.5,3.4),.5),y:.5,k:.04,ls:.28,w:600})}a0+=s.dur});
+ const tT=hwTitleTime(T);if(g>=tT){const L=g-tT,ttl=shots[0].title;
+  out.push({t:ttl,a:clamp(L/.35,0,1)*clamp((T-g)/.5+.2,0,1),y:.47,k:ttl.length>16?.085:.11,ls:.22,w:700,big:true});
+  out.push({t:fa?'علیرضا یزدی':'A FILM BY ALIREZA YAZDI',a:clamp((L-.5)/.5,0,1)*clamp((T-g)/.5+.2,0,1),y:.62,k:.026,ls:.4,w:500})}
+ return out}
+const TCV=document.createElement('canvas');let _tk='';
+function drawOverlay(items,w,h){
+ const key=items.map(i=>i.t+Math.round(i.a*24)).join('|')+w+h;
+ if(!items.length){if(_tk!==''){_tk='';Post.setTitle(null)}return 0}
+ if(key===_tk)return 1;_tk=key;
+ if(TCV.width!==w||TCV.height!==h){TCV.width=w;TCV.height=h}
+ const c=TCV.getContext('2d');c.clearRect(0,0,w,h);c.textAlign='center';c.textBaseline='middle';
+ for(const it of items){if(it.a<=.001)continue;const fa=isFA(it.t),fs=it.k*Math.min(w,h*1.78);
+  let fs2=fs;const mk=f=>`${it.w} ${f}px ${fa?'Vazirmatn,Tahoma,system-ui':'Cinzel,"Trajan Pro",Optima,"Palatino Linotype",Georgia,serif'}`;
+  c.font=mk(fs2);{const est=fa?c.measureText(it.t).width:c.measureText(it.t).width+it.ls*fs2*it.t.length;if(est>w*.86){fs2*=w*.86/est}}
+  const FS=fs2;c.font=`${it.w} ${FS}px ${fa?'Vazirmatn,Tahoma,system-ui':'Cinzel,"Trajan Pro",Optima,"Palatino Linotype",Georgia,serif'}`;
+  c.globalAlpha=it.a;c.fillStyle=it.big?'#f3ecdc':'#e9edf3';c.shadowColor='rgba(0,0,0,.85)';c.shadowBlur=FS*.4;
+  const y=it.y*h,sp=fa?0:it.ls*FS;
+  if(fa){c.fillText(it.t,w/2,y)}else{const ch=[...it.t],ws=ch.map(x=>c.measureText(x).width),tot=ws.reduce((a,b)=>a+b,0)+sp*(ch.length-1);let x=w/2-tot/2;ch.forEach((q,i)=>{c.textAlign='left';c.fillText(q,x,y);x+=ws[i]+sp});c.textAlign='center'}
+  if(it.big){c.shadowBlur=0;c.fillStyle='rgba(243,236,220,.55)';const ww=Math.min(w*.5,FS*it.t.length*.7);c.fillRect(w/2-ww/2,y+FS*.78,ww,Math.max(1,FS*.012))}}
+ c.globalAlpha=1;Post.setTitle(TCV);return 1}
+/* ---------------- trailer sound design ---------------- */
+function braam(ac,out,t,root,dur,v){const f=mtof(root);for(const[m,det]of[[0,-9],[0,9],[7,0],[12,-6],[-12,0],[19,5]]){const o=ac.createOscillator(),lp=ac.createBiquadFilter(),g=ac.createGain();o.type='sawtooth';o.frequency.value=f*Math.pow(2,m/12+det/1200);lp.type='lowpass';lp.Q.value=3;lp.frequency.setValueAtTime(120,t);lp.frequency.exponentialRampToValueAtTime(1500,t+.22);lp.frequency.exponentialRampToValueAtTime(240,t+dur);o.connect(lp);lp.connect(g);g.connect(out);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*.085,t+.04);g.gain.setTargetAtTime(0,t+.3,dur*.28);o.start(t);o.stop(t+dur+1.2)}}
+function hit(ac,out,t,v){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(120,t);o.frequency.exponentialRampToValueAtTime(30,t+.7);o.connect(g);g.connect(out);g.gain.setValueAtTime(v*.9,t);g.gain.exponentialRampToValueAtTime(.001,t+1.3);o.start(t);o.stop(t+1.4);anz(ac,out,t,.4,v*.55,'lowpass',2600,.6,.002,.12);anz(ac,out,t,.08,v*.35,'highpass',5000,.5,.001,.03)}
+function riser(ac,out,t,dur,v,root){const n=anz(ac,out,t,dur,v*.5,'bandpass',300,2,dur*.9,.04);n.fl.frequency.setValueAtTime(300,t);n.fl.frequency.exponentialRampToValueAtTime(7000,t+dur);
+ const o=ac.createOscillator(),lp=ac.createBiquadFilter(),g=ac.createGain();o.type='sawtooth';o.frequency.setValueAtTime(mtof(root+12),t);o.frequency.exponentialRampToValueAtTime(mtof(root+36),t+dur);lp.type='lowpass';lp.frequency.setValueAtTime(400,t);lp.frequency.exponentialRampToValueAtTime(5000,t+dur);o.connect(lp);lp.connect(g);g.connect(out);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*.07,t+dur*.92);g.gain.linearRampToValueAtTime(0,t+dur);o.start(t);o.stop(t+dur+.1)}
+function whoosh(ac,out,t,v){const n=anz(ac,out,t-.25,.6,v*.4,'bandpass',500,1.5,.25,.2);n.fl.frequency.setValueAtTime(500,t-.25);n.fl.frequency.exponentialRampToValueAtTime(5000,t+.05)}
+function pulseLine(ac,out,t0,dur,bpm,v,root){const step=60/bpm/2;for(let t=t0,i=0;t<t0+dur;t+=step,i++){const o=ac.createOscillator(),lp=ac.createBiquadFilter(),g=ac.createGain();o.type='square';o.frequency.value=mtof(root+(i%8===6?3:0));lp.type='lowpass';lp.frequency.value=220+i%4*40;o.connect(lp);lp.connect(g);g.connect(out);g.gain.setValueAtTime(v*.05*(i%2?.6:1),t);g.gain.exponentialRampToValueAtTime(.001,t+step*.85);o.start(t);o.stop(t+step)}}
+function trailerAudio(ac,out,shots,t0){
+ const T=shots.reduce((a,s)=>a+s.dur,0),tT=hwTitleTime(T),mp=MOODS[shots[0].mood],root=33+mp.root,soft=['calm','dreamy','romantic','melancholic','documentary','nostalgic'].includes(shots[0].mood)?.6:1,bpm=Math.max(70,mp.bpm);
+ braam(ac,out,t0+.1,root,3,.8*soft);hit(ac,out,t0+.1,.7*soft);
+ let a=0;shots.forEach((s,i)=>{const k=.3+.7*(a/Math.max(T,1));
+  pulseLine(ac,out,t0+a+(i?0:1.2),Math.min(s.dur-(i?0:1.2),Math.max(0,tT-a-(i?0:1.2))),bpm,k*soft,root+12);
+  if(i>0){hit(ac,out,t0+a,.7*soft);whoosh(ac,out,t0+a,.8*soft)}
+  const rl=Math.min(1.8,s.dur*.4),re=a+s.dur;if(i<shots.length-1&&re<tT-1.2)riser(ac,out,t0+re-rl,rl-.12,.6*soft,root);
+  a+=s.dur});
+ riser(ac,out,t0+tT-1.9,1.8,.9*soft,root);
+ braam(ac,out,t0+tT,root-12,3.6,1*soft);hit(ac,out,t0+tT,1*soft);
+ const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(70,t0+tT);o.frequency.exponentialRampToValueAtTime(24,t0+tT+2.4);o.connect(g);g.connect(out);g.gain.setValueAtTime(.9*soft,t0+tT);g.gain.exponentialRampToValueAtTime(.001,t0+tT+2.6);o.start(t0+tT);o.stop(t0+tT+2.7)}
 
 ;
 /* ============================================================
@@ -1602,6 +1707,7 @@ function startAudio(shots,o){
   const sm=ac.createGain(),sg=ac.createGain(),am=ac.createGain(),ag=ac.createGain();
   sm.connect(sg);sg.connect(AUD.nodes.music);am.connect(ag);ag.connect(AUD.nodes.amb);fade(sg);fade(ag);
   scoreShot(ac,sm,sp,t0+a,sp.dur);ambShot(ac,am,sp,t0+a,sp.dur);a+=sp.dur});
+ if(HW.on&&shots.length){const T0=shots.reduce((x,y)=>x+y.dur,0);try{trailerAudio(ac,AUD.nodes.music,shots,t0)}catch(e){console.warn(e)}}
  if(AUD.auto&&shots[0])setPreset(MOODS[shots[0].mood].eq);
  return{ac,rec,stop(){try{ac.close()}catch(e){}AUD.ac=null;AUD.an=null}}}
 
@@ -1611,8 +1717,8 @@ function startAudio(shots,o){
    i18n, export, registry + self-tests
    ============================================================ */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const I18N={en:{sub:'Write a Veo-style prompt, get a cinematic clip rendered entirely in your browser.',prompt:'Prompt or story',ph:'A giant piggy bank shaped truck drives on the highway among the traffic, warm dawn, natural colors, tele lens, shot in 35mm',aspect:'Aspect',dur:'Seconds',quality:'Quality',fps:'FPS',story:'Story mode',auto:'Auto',on:'On',off:'Off',keys:'Photoreal keyframes (online, optional)',voice:'Narration preview',gen:'Generate',reroll:'New variation',play:'Play',pause:'Pause',export:'Export video',snap:'PNG frame',save:'Save to library',foot:'Procedural cinema engine: no servers, no model download.',t_ana:'Story analysis',t_shots:'Shots',t_lib:'Library',t_aud:'Audio & EQ',t_eng:'Engine',clips:'My clips',presets:'Prompt presets',vocab:'Vocabulary',music:'Music',amb:'Ambience',rev:'Reverb',eqauto:'Auto EQ from mood',empty:'Nothing here yet.',arc:'Mood arc',chars:'Characters',inferred:'inferred',words:'recognized words',load:'Open',del:'Delete',tests:'Run self-tests',reg:'Tool registry',saved:'Saved to library.',rec:'Recording in real time. Keep this tab open and in front.',done:'Done.',noprompt:'Write a prompt first.',ready:'shots ready',keysok:'keyframes ready',keysno:'Keyframes unreachable (a VPN may help); using the procedural renderer.'},
-fa:{sub:'یک پرامپت به سبک Veo بنویسید؛ کلیپ سینمایی کاملاً در مرورگر شما ساخته می‌شود.',prompt:'پرامپت یا داستان',ph:'یک کامیون غول‌پیکر به شکل قلک خوکی در اتوبان میان ترافیک حرکت می‌کند، سحر گرم، رنگ‌های طبیعی، لنز تله، فیلم ۳۵ میلی‌متر',aspect:'نسبت تصویر',dur:'ثانیه',quality:'کیفیت',fps:'فریم/ثانیه',story:'حالت داستان',auto:'خودکار',on:'روشن',off:'خاموش',keys:'فریم‌های واقع‌نما (آنلاین، اختیاری)',voice:'پیش‌نمایش روایت',gen:'بساز',reroll:'نسخهٔ جدید',play:'پخش',pause:'مکث',export:'خروجی ویدیو',snap:'فریم PNG',save:'ذخیره در کتابخانه',foot:'موتور سینمای پروسیجرال: بدون سرور، بدون دانلود مدل.',t_ana:'تحلیل داستان',t_shots:'پلان‌ها',t_lib:'کتابخانه',t_aud:'صدا و اکولایزر',t_eng:'موتور',clips:'کلیپ‌های من',presets:'پرامپت‌های آماده',vocab:'واژگان',music:'موسیقی',amb:'صدای محیط',rev:'پژواک',eqauto:'اکولایزر خودکار از حس صحنه',empty:'هنوز چیزی نیست.',arc:'منحنی حس داستان',chars:'شخصیت‌ها',inferred:'حدس موتور',words:'واژه‌های شناخته‌شده',load:'باز کن',del:'حذف',tests:'اجرای آزمون‌ها',reg:'رجیستری ابزارها',saved:'در کتابخانه ذخیره شد.',rec:'ضبط بلادرنگ. این تب را باز و جلو نگه دارید.',done:'تمام شد.',noprompt:'ابتدا یک پرامپت بنویسید.',ready:'پلان آماده',keysok:'فریم کلیدی آماده',keysno:'فریم‌ها در دسترس نبود (شاید VPN لازم باشد)؛ از رندر پروسیجرال استفاده شد.'}};
+const I18N={en:{sub:'Write a Veo-style prompt, get a cinematic clip rendered entirely in your browser.',prompt:'Prompt or story',ph:'A giant piggy bank shaped truck drives on the highway among the traffic, warm dawn, natural colors, tele lens, shot in 35mm',aspect:'Aspect',dur:'Seconds',quality:'Quality',fps:'FPS',story:'Story mode',auto:'Auto',on:'On',off:'Off',hw:'Hollywood blockbuster mode',ttl:'Film title (optional)',ttl_ph:'auto',keys:'Photoreal keyframes (online, optional)',voice:'Narration preview',gen:'Generate',reroll:'New variation',play:'Play',pause:'Pause',export:'Export video',snap:'PNG frame',save:'Save to library',foot:'Procedural cinema engine: no servers, no model download.',t_ana:'Story analysis',t_shots:'Shots',t_lib:'Library',t_aud:'Audio & EQ',t_eng:'Engine',clips:'My clips',presets:'Prompt presets',vocab:'Vocabulary',music:'Music',amb:'Ambience',rev:'Reverb',eqauto:'Auto EQ from mood',empty:'Nothing here yet.',arc:'Mood arc',chars:'Characters',inferred:'inferred',words:'recognized words',load:'Open',del:'Delete',tests:'Run self-tests',reg:'Tool registry',saved:'Saved to library.',rec:'Recording in real time. Keep this tab open and in front.',done:'Done.',noprompt:'Write a prompt first.',ready:'shots ready',keysok:'keyframes ready',keysno:'Keyframes unreachable (a VPN may help); using the procedural renderer.'},
+fa:{sub:'یک پرامپت به سبک Veo بنویسید؛ کلیپ سینمایی کاملاً در مرورگر شما ساخته می‌شود.',prompt:'پرامپت یا داستان',ph:'یک کامیون غول‌پیکر به شکل قلک خوکی در اتوبان میان ترافیک حرکت می‌کند، سحر گرم، رنگ‌های طبیعی، لنز تله، فیلم ۳۵ میلی‌متر',aspect:'نسبت تصویر',dur:'ثانیه',quality:'کیفیت',fps:'فریم/ثانیه',story:'حالت داستان',auto:'خودکار',on:'روشن',off:'خاموش',hw:'حالت بلاک‌باستر هالیوودی',ttl:'عنوان فیلم (اختیاری)',ttl_ph:'خودکار',keys:'فریم‌های واقع‌نما (آنلاین، اختیاری)',voice:'پیش‌نمایش روایت',gen:'بساز',reroll:'نسخهٔ جدید',play:'پخش',pause:'مکث',export:'خروجی ویدیو',snap:'فریم PNG',save:'ذخیره در کتابخانه',foot:'موتور سینمای پروسیجرال: بدون سرور، بدون دانلود مدل.',t_ana:'تحلیل داستان',t_shots:'پلان‌ها',t_lib:'کتابخانه',t_aud:'صدا و اکولایزر',t_eng:'موتور',clips:'کلیپ‌های من',presets:'پرامپت‌های آماده',vocab:'واژگان',music:'موسیقی',amb:'صدای محیط',rev:'پژواک',eqauto:'اکولایزر خودکار از حس صحنه',empty:'هنوز چیزی نیست.',arc:'منحنی حس داستان',chars:'شخصیت‌ها',inferred:'حدس موتور',words:'واژه‌های شناخته‌شده',load:'باز کن',del:'حذف',tests:'اجرای آزمون‌ها',reg:'رجیستری ابزارها',saved:'در کتابخانه ذخیره شد.',rec:'ضبط بلادرنگ. این تب را باز و جلو نگه دارید.',done:'تمام شد.',noprompt:'ابتدا یک پرامپت بنویسید.',ready:'پلان آماده',keysok:'فریم کلیدی آماده',keysno:'فریم‌ها در دسترس نبود (شاید VPN لازم باشد)؛ از رندر پروسیجرال استفاده شد.'}};
 const S={shots:[],cur:0,g:0,playing:false,keys:{},seedOff:0,lang:'en',busy:false,lastF:-1};
 const ASP={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960],'2.39:1':[1280,536]};
 const T=k=>(I18N[S.lang][k]||I18N.en[k]||k);
@@ -1638,6 +1744,8 @@ function frameAt(g){
  if(!S.shots.length)return;const{i,t}=locate(g),sh=S.shots[i];S.cur=i;
  const rp=renderScene(sh,t),lk=lookFor(sh,rp,Math.round(g*(+$('#fps').value)));
  const fk=S.shots.length>1?Math.min(1,t/.4,(sh.dur-t)/.4):Math.min(1,t/.3,(sh.dur-t)/.3);lk.exp*=.1+.9*fk;
+ if(HW.on){const k=Math.exp(-t*6.5);if(i>0&&k>.01){lk.flash=.2*k;lk.roll+=Math.sin(g*70)*.006*k}const T_=total(),tT=hwTitleTime(T_);if(g>tT-.5)lk.exp*=1-.72*clamp((g-tT+.5)/1.2,0,1);
+  const it=overlayItems(S.shots,g);lk.titleA=drawOverlay(it,S.W,S.H)?1:0}else{drawOverlay([],S.W,S.H);lk.titleA=0}
  const key=S.keys[i];if(key){const u=t/sh.dur;lk.kt=u;lk.kx=(sh.cam.sign||1)*(u-.5)*.05*(sh.cam.move==='pan'||sh.cam.move==='track'||sh.cam.move==='orbit'?2:.6);lk.ky=(u-.5)*.012}
  if(Post.ok)Post.draw(lk,sc,dc,key||null,lk);else{const c=$('#o').getContext('2d');c.drawImage(sc,0,0,S.W,S.H)}
  const T_=total();$('#bar i').style.width=(g/T_*100)+'%';const ph=$('#ph');if(ph)ph.style.left=(g/T_*100)+'%'}
@@ -1648,17 +1756,18 @@ $('#tl').onpointerdown=e=>{const r=$('#tl').getBoundingClientRect();let x=(e.cli
 /* ---------- generation ---------- */
 async function generate(){
  const text=$('#txt').value.trim();if(!text)return st(T('noprompt'));
- stop();setupSize();const mode=$('#story').value,parts=splitStory(text);
+ stop();setupSize();HW.on=$('#hw').checked;HW.title=$('#ttl').value;const mode=$('#story').value,parts=splitStory(text);
  const single=mode==='off'||(mode==='auto'&&parts.length<2&&text.length<=300);
  S.shots=buildStory(text,{story:!single&&mode!=='off',dur:+$('#dur').value,single});
  if(single&&S.shots.length)S.shots[0].dur=+$('#dur').value;
+ if(HW.on)directHollywood(S.shots);
  S.shots.forEach(s=>{s.seed=(s.seed+S.seedOff*7919)>>>0;delete s._prep});
  S.keys={};S.g=0;CLOUDKEY='';renderAll();frameAt(0);st(`${S.shots.length} ${T('ready')}`);
  if($('#ai').checked)await fetchKeys()}
 async function fetchKeys(){let ok=0;for(let i=0;i<S.shots.length;i++){const s=S.shots[i];st(`Keyframe ${i+1}/${S.shots.length}…`);
   try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),40000);const r=await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(aiPrompt(s))}?width=${S.W}&height=${S.H}&nologo=true&seed=${s.seed%99999}`,{signal:c.signal});clearTimeout(tm);if(!r.ok)throw 0;S.keys[i]=await createImageBitmap(await r.blob());ok++}catch(e){}}
  st(ok?`${ok} ${T('keysok')}`:T('keysno'));frameAt(S.g)}
-$('#gen').onclick=generate;$('#reroll').onclick=()=>{S.seedOff++;generate()};
+$('#gen').onclick=generate;$('#hw').onchange=generate;$('#reroll').onclick=()=>{S.seedOff++;generate()};
 ['asp','qual','fps'].forEach(id=>$('#'+id).onchange=()=>{const g=S.g;setupSize();if(S.shots.length){renderAll();frameAt(g)}});
 
 /* ---------- transport ---------- */
