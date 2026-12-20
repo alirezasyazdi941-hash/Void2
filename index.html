@@ -1428,11 +1428,11 @@ function HERODRAW(hs){
    grain, vignette, gate weave. No libraries.
    ============================================================ */
 /* ============================================================
-   MODULE gl2d v0.2 (beta, MSAA) — Canvas2D-compatible renderer on WebGL2.
+   MODULE gl2d v0.3 (beta, MSAA + clip + text) — Canvas2D-compatible renderer on WebGL2.
    Same API the scene already uses (path/fill/stroke/gradients/alpha/
    'lighter'), drawn on the GPU into a half-float HDR target (colour) and
    an 8-bit depth target. Fills use stencil-and-cover (any concave path,
-   nonzero winding). Not yet supported: clip(), fillText().
+   nonzero winding). clip() nests via stencil levels; fillText() renders to a temp canvas texture.
    ============================================================ */
 const GL2D=(()=>{
  const VS=`#version 300 es
@@ -1473,15 +1473,27 @@ void main(){vec4 c=uM==0?uC:(uM==3?texture(uT,vU):grad());o=vec4(c.rgb*c.a,c.a)*
   gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   return{tex:t,fbo:f,rf,ms:ns>0,ns,w,h,dirty:1,rbs}}
  class Ctx{
-  constructor(E,T){this.E=E;this.T=T;this.m=[1,0,0,1,0,0];this.fillStyle='#000';this.strokeStyle='#000';this.lineWidth=1;this.globalAlpha=1;this.globalCompositeOperation='source-over';this.lineCap='butt';this.lineJoin='miter';this.font='';this.textAlign='left';this.imageSmoothingQuality='low';this.st=[];this.sp=[];this.cur=null}
+  constructor(E,T){this.E=E;this.T=T;this.m=[1,0,0,1,0,0];this.fillStyle='#000';this.strokeStyle='#000';this.lineWidth=1;this.globalAlpha=1;this.globalCompositeOperation='source-over';this.lineCap='butt';this.lineJoin='miter';this.font='';this.textAlign='left';this.imageSmoothingQuality='low';this.st=[];this.sp=[];this.cur=null;this.lv=0}
   tp(x,y){const m=this.m;return[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]]}
   get sc_(){const m=this.m;return Math.sqrt(Math.abs(m[0]*m[3]-m[1]*m[2]))}
-  setTransform(a,b,c,d,e,f){this.m=[a,b,c,d,e,f]}
+  setTransform(a,b,c,d,e,f){this.m=[a,b,c,d,e,f];if(this.lv>0&&!this.st.length){const E=this.E,gl=E.gl;E.begin(this);gl.stencilMask(255);gl.clear(gl.STENCIL_BUFFER_BIT);E.end();this.lv=0}}
   translate(x,y){const m=this.m;m[4]+=m[0]*x+m[2]*y;m[5]+=m[1]*x+m[3]*y}
   scale(x,y){const m=this.m;m[0]*=x;m[1]*=x;m[2]*=y;m[3]*=y}
-  save(){this.st.push([this.m.slice(),this.fillStyle,this.strokeStyle,this.lineWidth,this.globalAlpha,this.globalCompositeOperation])}
-  restore(){const s=this.st.pop();if(s)[this.m,this.fillStyle,this.strokeStyle,this.lineWidth,this.globalAlpha,this.globalCompositeOperation]=s}
-  clip(){}fillText(){}
+  save(){this.st.push([this.m.slice(),this.fillStyle,this.strokeStyle,this.lineWidth,this.globalAlpha,this.globalCompositeOperation,this.lv])}
+  restore(){const s=this.st.pop();if(!s)return;[this.m,this.fillStyle,this.strokeStyle,this.lineWidth,this.globalAlpha,this.globalCompositeOperation]=s;while(this.lv>s[6])this.popClip()}
+  /* clip: nested levels live in the stencil high nibble, fill winding in the low nibble */
+  clip(){const E=this.E,gl=E.gl,g=this.geom(),L=this.lv;
+   if(g){E.begin(this);this.winding(g.v);
+    gl.stencilMask(240);gl.stencilFunc(gl.NOTEQUAL,(L+1)<<4,15);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);E.up(Q4(g.x0,g.y0,g.x1,g.y1));gl.drawArrays(gl.TRIANGLES,0,6);
+    gl.stencilMask(15);gl.stencilFunc(gl.NOTEQUAL,0,15);gl.stencilOp(gl.ZERO,gl.ZERO,gl.ZERO);gl.drawArrays(gl.TRIANGLES,0,6);E.end()}
+   this.lv=L+1}
+  popClip(){const E=this.E,gl=E.gl,L=this.lv;E.begin(this);gl.enable(gl.STENCIL_TEST);gl.colorMask(false,false,false,false);gl.stencilMask(240);gl.stencilFunc(gl.LESS,(L-1)<<4,240);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);E.up(Q4(0,0,this.T.w,this.T.h));gl.drawArrays(gl.TRIANGLES,0,6);E.end();this.lv=L-1}
+  fillText(t,x,y){const E=this.E,m=/(\d+(?:\.\d+)?)px/.exec(this.font),px=(m?+m[1]:12)*this.sc_;if(px<2||!t)return;
+   const c=E.tc||(E.tc=document.createElement('canvas')),g=c.getContext('2d'),f=this.font.replace(/(\d+(?:\.\d+)?)px/,px+'px');
+   g.font=f;const wd=Math.ceil(g.measureText(t).width)+4,hh=Math.ceil(px*1.4);c.width=wd;c.height=hh;g.font=f;
+   g.fillStyle=typeof this.fillStyle==='string'?this.fillStyle:'#fff';g.textBaseline='alphabetic';g.fillText(t,2,px*1.05);
+   const P=this.tp(x,y),al=this.textAlign,ox=al==='center'?-wd/2:(al==='right'||al==='end')?-wd:-2,mm=this.m;
+   this.m=[1,0,0,1,0,0];this.drawImage(c,P[0]+ox,P[1]-px*1.05,wd,hh);this.m=mm}
   createLinearGradient(a,b,c,d){return new Grad([a,b,c,d])}
   createRadialGradient(a,b,c,d,e,f){return new Grad([a,b,c,d,e,f])}
   beginPath(){this.sp=[];this.cur=null}
@@ -1504,17 +1516,17 @@ void main(){vec4 c=uM==0?uC:(uM==3?texture(uT,vU):grad());o=vec4(c.rgb*c.a,c.a)*
     if(g.length===4){gl.uniform1i(u.uM,1);gl.uniform4f(u.uG,...this.tp(g[0],g[1]),...this.tp(g[2],g[3]))}
     else{const k=this.sc_;gl.uniform1i(u.uM,2);gl.uniform4f(u.uG,...this.tp(g[3],g[4]),0,0);gl.uniform2f(u.uR,g[2]*k,g[5]*k)}}
    else{gl.uniform1i(u.uM,0);gl.uniform4fv(u.uC,col(s))}}
-  fill(){const E=this.E,gl=E.gl,v=[];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  geom(){const v=[];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
    for(const s of this.sp){const p=s.p;if(p.length<3)continue;
     for(const q of p){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<y0)y0=q[1];if(q[1]>y1)y1=q[1]}
     for(let i=1;i<p.length-1;i++)v.push(p[0][0],p[0][1],0,0,p[i][0],p[i][1],0,0,p[i+1][0],p[i+1][1],0,0)}
    x0=Math.max(0,Math.floor(x0)-1);y0=Math.max(0,Math.floor(y0)-1);x1=Math.min(this.T.w,Math.ceil(x1)+1);y1=Math.min(this.T.h,Math.ceil(y1)+1);
-   if(!v.length||x1<=x0||y1<=y0)return;
-   E.begin(this);gl.enable(gl.STENCIL_TEST);gl.stencilMask(255);gl.colorMask(false,false,false,false);gl.stencilFunc(gl.ALWAYS,0,255);
-   gl.stencilOpSeparate(gl.FRONT,gl.KEEP,gl.KEEP,gl.INCR_WRAP);gl.stencilOpSeparate(gl.BACK,gl.KEEP,gl.KEEP,gl.DECR_WRAP);
-   E.up(v);gl.drawArrays(gl.TRIANGLES,0,v.length/4);
-   gl.colorMask(true,true,true,true);gl.stencilFunc(gl.NOTEQUAL,0,255);gl.stencilOp(gl.ZERO,gl.ZERO,gl.ZERO);
-   this.paint(this.fillStyle,this.globalAlpha);E.up(Q4(x0,y0,x1,y1));gl.drawArrays(gl.TRIANGLES,0,6);E.end()}
+   return!v.length||x1<=x0||y1<=y0?null:{v,x0,y0,x1,y1}}
+  winding(v){const E=this.E,gl=E.gl;gl.enable(gl.STENCIL_TEST);gl.stencilMask(15);gl.colorMask(false,false,false,false);gl.stencilFunc(gl.EQUAL,this.lv<<4,240);
+   gl.stencilOpSeparate(gl.FRONT,gl.KEEP,gl.KEEP,gl.INCR_WRAP);gl.stencilOpSeparate(gl.BACK,gl.KEEP,gl.KEEP,gl.DECR_WRAP);E.up(v);gl.drawArrays(gl.TRIANGLES,0,v.length/4)}
+  fill(){const g=this.geom();if(!g)return;const E=this.E,gl=E.gl;E.begin(this);this.winding(g.v);
+   gl.colorMask(true,true,true,true);gl.stencilFunc(gl.NOTEQUAL,0,15);gl.stencilOp(gl.ZERO,gl.ZERO,gl.ZERO);
+   this.paint(this.fillStyle,this.globalAlpha);E.up(Q4(g.x0,g.y0,g.x1,g.y1));gl.drawArrays(gl.TRIANGLES,0,6);E.end()}
   fillRect(x,y,w,h){const E=this.E,gl=E.gl,a=this.tp(x,y),b=this.tp(x+w,y),c=this.tp(x+w,y+h),d=this.tp(x,y+h);
    E.begin(this);this.paint(this.fillStyle,this.globalAlpha);E.up([a[0],a[1],0,0,b[0],b[1],0,0,c[0],c[1],0,0,a[0],a[1],0,0,c[0],c[1],0,0,d[0],d[1],0,0]);gl.drawArrays(gl.TRIANGLES,0,6);E.end()}
   stroke(){const E=this.E,gl=E.gl,hw=this.lineWidth*this.sc_/2,v=[],cap=this.lineCap!=='butt';
@@ -1543,7 +1555,8 @@ void main(){vec4 c=uM==0?uC:(uM==3?texture(uT,vU):grad());o=vec4(c.rgb*c.a,c.a)*
   const E={gl,u,im,
    begin(c){const T=c.T,op=c.globalCompositeOperation;T.dirty=1;gl.bindFramebuffer(gl.FRAMEBUFFER,T.fbo);gl.viewport(0,0,T.w,T.h);gl.useProgram(pr);gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vb);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,im);gl.uniform1i(u.uT,0);gl.uniform2f(u.uSz,T.w,T.h);
-    gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);gl.disable(gl.SCISSOR_TEST);gl.colorMask(true,true,true,true);gl.enable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);gl.disable(gl.SCISSOR_TEST);gl.colorMask(true,true,true,true);gl.enable(gl.BLEND);gl.stencilMask(0);
+    if(c.lv>0){gl.enable(gl.STENCIL_TEST);gl.stencilFunc(gl.EQUAL,c.lv<<4,240);gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP)}else gl.disable(gl.STENCIL_TEST);
     if(op==='lighter')gl.blendFunc(gl.ONE,gl.ONE);else if(op==='screen')gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_COLOR);else if(op==='multiply')gl.blendFunc(gl.DST_COLOR,gl.ONE_MINUS_SRC_ALPHA);else if(op==='destination-out')gl.blendFunc(gl.ZERO,gl.ONE_MINUS_SRC_ALPHA);else gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)},
    up(v){gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STREAM_DRAW)},
    end(){gl.disable(gl.STENCIL_TEST);gl.disable(gl.BLEND);gl.bindVertexArray(null);gl.bindFramebuffer(gl.FRAMEBUFFER,null)}};
